@@ -1,4 +1,4 @@
-# FretMeNot song format, experimental version 1
+# FretMeNot song format, experimental versions 1 and 2
 
 Files are UTF-8 `.song` text. Metadata and section declarations are line-oriented;
 bar lines use the compact time-cursor notation below. Blank lines and full-line
@@ -14,7 +14,8 @@ is still accepted, so existing libraries do not need conversion.
 
 ## Header
 
-First non-comment line: `fretmenot 1`. Exactly one of each metadata field must
+First non-comment line: `fretmenot 1` or `fretmenot 2`. Version 2 adds inline
+vocal anchors; version 1 and the old `beattab 1` remain supported. Exactly one of each metadata field must
 precede all sections:
 
 ```
@@ -104,6 +105,95 @@ start strictly before that end. Duplicate events of the same kind at the same
 position are invalid, except tab notes on different strings. Different event
 kinds can share one cursor position. Chord labels are opaque, 1–16 bytes; case
 is preserved. Text events are nonempty and at most 256 bytes.
+
+
+## Inline vocal anchors (version 2)
+
+Chords, words, vowels and sung notes stay on the same bar line:
+
+```text
+fretmenot 2
+id "vocal-practice"
+title "Vocal practice"
+artist "Original"
+key "Am"
+tempo 92
+time 4/4
+
+section "Verse"
+| <Am> W[e](C3 @2) s[ai](D3)l h[o](E3 @3)me
+| <F> St[a](C4 @1 dur=1)y[](B3 @2 dur=1) @3 <G> with m[e](A3 @4 dur=1)
+| <Am> [](A3 @1 dur=1 tie)
+```
+
+`[vowel](PITCH @beat)` marks the UTF-8 lyric range whose **first vowel glyph**
+aligns to that beat. The text outside brackets remains part of the lyric:
+`n[o](B2 @3)th[i](A2)` is still the word `nothing`. Spaces remain word
+boundaries. Square brackets are structural in v2; escape literal `\[` and
+`\]`. Ordinary parentheses and apostrophes remain lyric punctuation.
+
+A pitch is A-G, optional `#` or `b`, then octave -1 through 9 (`C3`, `Bb3`,
+`F#4`). These are sounding pitches: C4 is middle C. Capo and future PDF clef
+choices do not transpose this metadata. E-ink rendering never prints pitches.
+
+Timing has the same units as the original cursor notation:
+
+- `(C3 @2)` pins this vowel to beat 2.
+- `(C3 +0.5)` advances half a beat from the **last explicit cursor**, then pins
+  this vowel. It is not relative to an automatically spaced vowel.
+- `(C3)` leaves the onset unpinned. Between two pins, unpinned vowels are
+  evenly spaced by anchor count, using exact rational positions.
+- A standalone `@` or `+` also moves the explicit cursor and establishes a
+  spacing boundary. `<Am>`, `{note ...}`, and `{tab ...}` use that cursor.
+- Neither a pitch, an inferred onset, nor a duration advances the cursor.
+
+For example, `| [a](C3 @2) [e](D3) [i](E3 +1)` resolves to beats 2, 2.5 and 3.
+Unpinned vowels preceding the first pin start at the current cursor (initially
+beat 1). Trailing unpinned vowels are evenly spaced before the bar end, never
+on it. A 4/4 bar with four unpinned vowels resolves to beats 1, 2, 3, 4.
+Plain consonants and unmarked words flow between the vowel anchors; they do not
+receive pitches or independent musical onsets.
+
+Optional `dur=1`, `dur=0.75`, `dur=1/3`, or `dur=1/8n` records the sung note's
+length. Omission means **unknown duration**, not a rest or an inferred note
+value. Explicit durations must fit the bar and must not overlap the next note.
+An empty `[](PITCH @beat ...)` continues the most recent vowel without repeating
+its lyric; it can describe a melisma, a reattack, or a continuation into the
+next bar. Add `tie` only for an adjacent note at the same pitch whose preceding
+note has an explicit duration. Split cross-bar holds at the bar boundary.
+Within-bar held notes may instead use a single combined duration.
+
+A continuation requires an earlier nonempty vowel in source/declaration order,
+including across section boundaries. The e-ink app does not display text for
+empty continuations. A future notation exporter must resolve continuation
+context again for an altered `play` arrangement (for example, a section that
+starts halfway through a held syllable).
+
+Vocal onsets must strictly increase within each bar. Unsupported pitches,
+backward pins, duplicate pins/attributes, zero/overflowing durations, invalid
+ties and overlapping notes produce source-line diagnostics. Limits: 128 vocal
+anchors and 4096 lyric bytes per bar; inferred positions must retain the normal
+maximum denominator of 1000 (add explicit pins if interpolation exceeds it).
+Version 1 retains its existing treatment of literal square brackets.
+
+The model stores plain lyrics, vowel byte ranges, exact resolved onsets,
+sounding pitches, optional durations and tie flags. Serialization emits v2
+when vocal anchors exist and **materializes every inferred onset as an explicit
+pin**; it preserves musical data, not the original choice of relative versus
+absolute timing or inferred versus explicit positions. The scanner/reload path
+never rewrites the song. The converter checks these additional model fields
+before writing, and preserves its original-file backup behavior.
+
+In the default e-ink Timeline layout, vowel starts align with beat positions;
+prefix consonants appear to their left. Crowded fragments use additional text
+rows instead of moving the timing anchors or shrinking the font. Bar-start
+consonants receive a small inset shared by the beat ruler and chord positions.
+Below/Inside comparison modes use ordinary wrapped lyrics. Song notes and tabs
+still work. A vocal-only continuation bar may show no lyric text.
+
+This format records the data for a future practice-PDF exporter. It does not
+itself provide a PDF exporter or infer pronunciation, consonant lead time,
+written tuplets, guitar chord voicings, or precise audio alignment.
 
 ## Bar settings, notes and tablature
 

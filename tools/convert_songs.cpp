@@ -13,6 +13,8 @@ static std::string signature(const Song& s) {
     std::ostringstream o;o<<std::quoted(s.id)<<std::quoted(s.title)<<std::quoted(s.artist)<<std::quoted(s.key)<<s.bpm<<'/'<<s.meter.beats<<'/'<<s.meter.unit<<'/'<<s.capo.value_or(-1)<<'\n';
     for(auto& sec:s.sections) {o<<"section "<<std::quoted(sec.name)<<'\n';for(auto& b:sec.bars) {
         o<<"bar "<<b.bpm<<' '<<b.meter.beats<<' '<<b.meter.unit<<' '<<b.length.str()<<'\n';
+        o<<"vocal "<<std::quoted(b.vocal.text)<<'\n';
+        for(auto& a:b.vocal.anchors)o<<a.byte<<' '<<a.count<<' '<<a.pitch<<' '<<a.offset.str()<<' '<<(a.duration?a.duration->str():"none")<<' '<<a.tie<<'\n';
         for(auto& e:b.events)o<<int(e.kind)<<' '<<e.offset.str()<<' '<<e.duration.str()<<' '<<e.string<<' '<<e.fret<<' '<<std::quoted(e.text)<<'\n';
     }}
     for(auto& p:s.order)o<<"play "<<std::quoted(p.section)<<' '<<p.times<<'\n';return o.str();

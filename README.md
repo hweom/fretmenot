@@ -103,7 +103,7 @@ Amber Road demonstrates capo 2.
   current-bar highlighting, touch and button action routing.
 - Partial/full refresh requests with BUSY latency, coalescing, ghost retention,
   simulated full-refresh flash, front light, and refresh counters.
-- Unit tests, sanitizer checks, and 36 golden framebuffer hashes.
+- Unit tests, sanitizer checks, and 40 golden framebuffer hashes.
 
 ## Evaluation boundaries
 
@@ -115,7 +115,7 @@ launch argument; F5 reloads files. There is no database server or network access
 Refresh delays (800 ms full / 160 ms partial) and ghosting are **illustrative**,
 not measured device waveforms. The renderer uses black and white only; optical
 gray in the simulator represents residual ink, not a verified grayscale mode.
-The model accepts UTF-8 text but the initial bitmap font supports ASCII only.
+The model and current Noto Sans renderer support UTF-8 Latin-1, basic Cyrillic and common punctuation.
 Long/dense content is clipped with ellipses; notation needs evaluation before
 adding sophisticated collision handling. Tab durations are retained in the model,
 but this first cheat-sheet renderer prints fret onsets, not full rhythmic notation.
@@ -152,9 +152,26 @@ the same 20px font and 24px line spacing, with row height based on actual wrappi
 and beat offsets. Notes and tablature reserve their own space. Pages fit as many
 complete rows as possible; navigation and tap targets use those same boundaries.
 
-Your existing personal library stays at `~/Documents/beattab/`. To open it:
+To open your personal library (currently `~/Documents/fretmenot/`):
 
 ```sh
 cd ~/code/fretmenot
-./build/fretmenot --library ~/Documents/beattab
+./build/fretmenot --library ~/Documents/fretmenot
 ```
+
+## Vocal practice annotations
+
+Use `fretmenot 2` to put sung pitches and vowel timing directly into lyrics:
+
+```text
+| <Am> W[e](C3 @2) s[ai](D3)l h[o](E3 @3)me
+| <F> St[a](C4 @1 dur=1)y[](B3 @2 dur=1) @3 <G> with m[e](A3 @4 dur=1)
+```
+
+`[vowel](pitch @beat)` pins a vowel; omit `@beat` to space it evenly between
+pins, or use `+0.5` relative to the previous explicit cursor. `dur=` is optional
+and never advances the cursor. Empty `[]` continues a vowel over another note;
+add `tie` for an adjacent same-pitch hold. The e-ink app uses the lyric anchors
+but hides sung notes. Existing v1 songs still load. See [the format guide](docs/FORMAT.md#inline-vocal-anchors-version-2)
+for spacing, duration, continuation and serialization rules. PDF generation is
+not implemented yet.

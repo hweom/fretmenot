@@ -60,6 +60,51 @@ static int lyricLines(std::string text,int width) {
     }
     return lines;
 }
+
+struct VocalPiece {int x=0,row=0;std::string text;};
+static std::vector<VocalPiece> vocalPieces(const Bar& b,int width,Lyrics mode) {
+    std::vector<VocalPiece> pieces;
+    if(b.vocal.text.empty())return pieces;
+    if(mode!=Lyrics::Timeline) {
+        std::string text=b.vocal.text;int row=0;
+        while(!text.empty()) {size_t n=wrappedPrefix(text,width);if(!n)break;pieces.push_back({0,row++,text.substr(0,n)});text.erase(0,n);while(!text.empty() && text[0]==' ')text.erase(0,1);}
+        return pieces;
+    }
+    std::vector<const VocalAnchor*> anchors;for(auto& a:b.vocal.anchors)if(a.count)anchors.push_back(&a);
+    std::vector<size_t> starts;
+    for(size_t i=0;i<anchors.size();++i) {
+        size_t start=0;
+        if(i) {
+            start=anchors[i-1]->byte+anchors[i-1]->count;auto gap=b.vocal.text.rfind(' ',anchors[i]->byte);
+            if(gap!=std::string::npos && gap>=anchors[i-1]->byte+anchors[i-1]->count)start=gap+1;
+        }
+        starts.push_back(start);
+    }
+    std::vector<int> ends;
+    for(size_t i=0;i<anchors.size();++i) {
+        auto& a=*anchors[i];size_t end=i+1<anchors.size()?starts[i+1]:b.vocal.text.size();
+        std::string text=b.vocal.text.substr(starts[i],end-starts[i]);
+        int x=int(width*a.offset.value()/b.length.value())-textWidth(b.vocal.text.substr(starts[i],a.byte-starts[i]),2);
+        // Keep the vowel at its beat, including consonants extending into the left margin.
+        int row=0;
+        while(row<int(ends.size()) && x<ends[row]+3)++row;
+        while(!text.empty()) {
+            int available=width-x;size_t n=wrappedPrefix(text,available);
+            if(!n){size_t byte=0;nextCodepoint(text,byte);n=byte;}
+            if(row>=int(ends.size()))ends.resize(row+1,-10000);
+            pieces.push_back({x,row,text.substr(0,n)});ends[row]=x+textWidth(text.substr(0,n),2);
+            text.erase(0,n);while(!text.empty() && text.front()==' ')text.erase(0,1);
+            if(!text.empty()){++row;x=0;while(row<int(ends.size()) && ends[row]>-10000)++row;}
+        }
+    }
+    return pieces;
+}
+static int vocalInset(const Bar& b,int width) {
+    for(auto& a:b.vocal.anchors)if(a.count && a.offset==Rational(0))
+        return std::min(width/3,textWidth(b.vocal.text.substr(0,a.byte),2));
+    return 0;
+}
+static int vocalRows(const std::vector<VocalPiece>& pieces) {int rows=0;for(auto& p:pieces)rows=std::max(rows,p.row+1);return rows;}
 Layout songLayout(const Song& song,const std::vector<BarRef>& refs,size_t current,int width,int height,int perRow,Lyrics lyrics) {
     if(perRow!=1)return layout(refs.size(),current,width,height,perRow);
     Layout out;out.width=width;out.height=height;
@@ -83,6 +128,7 @@ Layout songLayout(const Song& song,const std::vector<BarRef>& refs,size_t curren
             int available=cellWidth-17-offset;
             content+=e.kind==Kind::Note?12:24*lyricLines(e.text,available);
         }
+        if(!bar.vocal.anchors.empty()){if(!hasText)content=tabs?80:40;content+=24*vocalRows(vocalPieces(bar,cellWidth-18-vocalInset(bar,cellWidth-18),lyrics));}
         int rowHeight=std::min(content+gap,bottom-top);
         if(!page.empty() && y+rowHeight>bottom)finish();
         page.push_back({{20,y,cellWidth,rowHeight-gap},i});
@@ -122,7 +168,7 @@ Canvas render(const Song& s,const std::vector<BarRef>& refs,const Layout& l,size
         auto r=cell.bounds;auto ref=refs[cell.index];auto& b=s.sections[ref.section].bars[ref.bar];bool active=cell.index==current;
         if(r.w==l.width-40) {
             // One-bar rows prioritize lyrics: a 30px chord strip, then text.
-            int left=r.x+9,usable=r.w-18;
+            int inset=vocalInset(b,r.w-18),left=r.x+9+inset,usable=r.w-18-inset;
             auto xpos=[&](Rational at){return left+int(usable*at.value()/b.length.value());};
             c.fill({r.x,r.y,active?3:1,32},true);
             c.text(r.x+r.w-150,r.y+2,fit(std::to_string(ref.bar+1)+" "+s.sections[ref.section].name,150,1),1,true,150);
@@ -157,13 +203,16 @@ Canvas render(const Song& s,const std::vector<BarRef>& refs,const Layout& l,size
                     if(lines>0)y+=24*wrap(c,x,y,e.text,available,std::min(lines,budget),true);
                 }
             }
+            for(auto& piece:vocalPieces(b,usable,lyrics)) {
+                int py=y+piece.row*24;if(py+24<=r.y+r.h)c.text(left+piece.x,py,piece.text,2,true,usable-piece.x);
+            }
             continue;
         }
         c.box({r.x,r.y,r.w,78},true,active?3:1);
         if(active)c.fill({r.x+1,r.y+1,r.w-2,21},true);
         c.text(r.x+7,r.y+7,std::to_string(ref.bar+1)+" "+fit(s.sections[ref.section].name,r.w-70,1),1,!active,r.w-14);
         c.text(r.x+r.w-38,r.y+7,std::to_string(b.meter.beats)+"/"+std::to_string(b.meter.unit),1,!active,32);
-        int usable=r.w-18;auto xpos=[&](Rational at){return r.x+9+int(usable*at.value()/b.length.value());};
+        int inset=vocalInset(b,r.w-18),usable=r.w-18-inset;auto xpos=[&](Rational at){return r.x+9+inset+int(usable*at.value()/b.length.value());};
         c.fill({r.x+9,r.y+65,usable,1},true);
         for(int j=0;Rational(j)<b.length;++j)c.fill({xpos(j),r.y+61,1,10},true);
         for(size_t i=0;i<b.events.size();++i) {
@@ -181,6 +230,9 @@ Canvas render(const Song& s,const std::vector<BarRef>& refs,const Layout& l,size
             for(int st=1;st<=6;++st)c.fill({r.x+9,r.y+80+st*9,usable,1},true);
             for(auto& e:b.events)if(e.kind==Kind::Tab) {int x=xpos(e.offset),y=r.y+77+e.string*9;c.fill({x-1,y-1,14,9},false);c.text(x,y,std::to_string(e.fret),1,true,14);}
         }
+        int vocalY=r.y+(tabs?136:86);
+        for(auto& piece:vocalPieces(b,usable,lyrics))if(vocalY+piece.row*24+24<=r.y+r.h)
+            c.text(r.x+9+inset+piece.x,vocalY+piece.row*24,piece.text,2,true,usable-piece.x);
         for(size_t i=0;i<b.events.size();++i) {
             auto& e=b.events[i];if(e.kind!=Kind::Lyric && e.kind!=Kind::Note)continue;
             int x=lyrics==Lyrics::Timeline?xpos(e.offset):r.x+8;

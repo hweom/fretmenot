@@ -25,7 +25,15 @@ struct Event {
     std::string text;
     int string = 0, fret = 0; // string 1 = high E
 };
-struct Bar { Meter meter; int bpm = 120; Rational length = 4; std::vector<Event> events; };
+struct VocalAnchor {
+    size_t byte = 0, count = 0; // UTF-8 byte range in Vocal.text; count=0 continues a vowel
+    std::string pitch; // sounding pitch, C4 = middle C
+    Rational offset;
+    std::optional<Rational> duration;
+    bool tie = false;
+};
+struct Vocal { std::string text; std::vector<VocalAnchor> anchors; };
+struct Bar { Meter meter; int bpm = 120; Rational length = 4; std::vector<Event> events; Vocal vocal; };
 struct Section { std::string name; std::vector<Bar> bars; };
 struct Play { std::string section; int times = 1; };
 struct Song {

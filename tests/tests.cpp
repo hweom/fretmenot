@@ -45,6 +45,62 @@ int main() {
     auto renamed=parse(header+"section \"A\"\n| <C> +0.5 Remember me\n");CHECK(renamed);
     CHECK(serialize(legacy.song)==serialize(renamed.song));
     CHECK(serialize(legacy.song).find("fretmenot 1\n")==0);
+
+    auto vheader=header;vheader.replace(10,1,"2");
+    auto vbody=std::string("section \"V\"\n| <Am> [I](C3 @2) s[ee](C3) n[o](B2 @3)th[i](A2)ng in y[ou](C3 @4)r\n| <Am> [e](A2 @1)yes\n");
+    auto vocal=parse(vheader+vbody);CHECK(vocal);
+    auto& vb=vocal.song.sections[0].bars[0];CHECK(vb.vocal.text=="I see nothing in your");CHECK(vb.vocal.anchors.size()==5);
+    CHECK(vb.vocal.anchors[0].offset==Rational(1));CHECK(vb.vocal.anchors[1].offset==Rational(3,2));
+    CHECK(vb.vocal.anchors[2].offset==Rational(2));CHECK(vb.vocal.anchors[3].offset==Rational(5,2));CHECK(vb.vocal.anchors[4].offset==Rational(3));
+    CHECK(vb.events.size()==1 && vb.events[0].kind==Kind::Chord);
+    auto vsaved=serialize(vocal.song);auto vround=parse(vsaved);CHECK(vround);CHECK(serialize(vround.song)==vsaved);
+    CHECK(vround.song.sections[0].bars[0].vocal.text==vb.vocal.text);
+    for(size_t i=0;i<vb.vocal.anchors.size();++i) {
+        auto& a=vb.vocal.anchors[i];auto& z=vround.song.sections[0].bars[0].vocal.anchors[i];
+        CHECK(a.byte==z.byte && a.count==z.count && a.pitch==z.pitch && a.offset==z.offset && a.duration==z.duration);
+    }
+    auto relative=parse(vheader+"section \"V\"\n| [a](C3 @2) b[e](D3) c[i](E3 +1) @4 <F> d[o](F3)\n");CHECK(relative);
+    CHECK(relative.song.sections[0].bars[0].vocal.anchors[1].offset==Rational(3,2));
+    CHECK(relative.song.sections[0].bars[0].vocal.anchors[2].offset==Rational(2));
+    CHECK(relative.song.sections[0].bars[0].events[0].offset==Rational(3));
+    CHECK(parse(serialize(relative.song)));CHECK(parse(serialize(relative.song)).song.sections[0].bars[0].vocal.text==relative.song.sections[0].bars[0].vocal.text);
+    auto tied=parse(vheader+"section \"V\"\n| @4 m[e](A3 dur=1)\n| [](A3 @1 dur=1 tie) [](B3 @2 dur=0.5)\n");CHECK(tied);
+    CHECK(parse(serialize(tied.song)));CHECK(parse(serialize(tied.song)).song.sections[0].bars[1].vocal.anchors[0].tie);
+    auto triplet=parse(vheader+"section \"V\"\n| [a](C3 @1 dur=1/3) [e](D3 +1/3 dur=1/3) [i](E3 +1/3 dur=1/3)\n");CHECK(triplet);
+    auto compound=parse(vheader+"section \"V\"\n| {time=6/8} [a](C3 @1 dur=1/8n) [e](D3 +1/8n)\n");CHECK(compound);
+    CHECK(compound.song.sections[0].bars[0].vocal.anchors[0].duration==Rational(1));
+    CHECK(compound.song.sections[0].bars[0].vocal.anchors[1].offset==Rational(1));
+    auto unpinned=parse(vheader+"section \"V\"\n| [a](C3) [e](D3) [i](E3) [o](F3)\n");CHECK(unpinned);
+    for(int i=0;i<4;++i)CHECK(unpinned.song.sections[0].bars[0].vocal.anchors[i].offset==Rational(i));
+    auto vocalEscaped=parse(vheader+"section \"V\"\n| \\[literal\\] [é](C#4 @2) \\| \\@\n");CHECK(vocalEscaped);CHECK(parse(serialize(vocalEscaped.song)));
+    auto trailingContinue=parse(vheader+"section \"V\"\n| h[i](C3 @1 dur=1) [](D3 @2)\n");CHECK(trailingContinue);
+    CHECK(parse(serialize(trailingContinue.song)));CHECK(serialize(parse(serialize(trailingContinue.song)).song)==serialize(trailingContinue.song));
+    auto multiVocal=parse(vheader+"section \"V\"\n| [a](C3 @1) | [e](D3 @2)\n");CHECK(multiVocal);CHECK(multiVocal.song.sections[0].bars.size()==2);
+    auto tabsVocal=parse(vheader+"section \"V\"\n| <C> {tab 1 0 1} {note \"Soft [tone]\"} [a](C3 @2)\n");CHECK(tabsVocal);CHECK(parse(serialize(tabsVocal.song)));
+    auto gapTie=parse(vheader+"section \"V\"\n| [a](C3 @4 dur=1)\n|\n| [](C3 @1 dur=1 tie)\n");CHECK(!gapTie);
+    auto plainBrackets=parse(vheader+"section \"V\"\n| \\[literal\\]\n");CHECK(plainBrackets);CHECK(plainBrackets.song.sections[0].bars[0].events[0].text=="[literal]");
+    for(auto bad:{"[a](H3)","[a](C)","[a](C10)","[a](C3 @0)","[a](C3 @5)","[a](C3 @3) [e](D3 @2)","[a](C3 @2 @3)","[a](C3 dur=0)","[a](C3 dur=5)","[a](C3 dur=2) [e](D3 @2)","[a](C3 @2) [e](D3 @2)","[a](C3 dur=1 dur=1)","[a](C3 wat=1)","[a](C3", "[a]", "[](C3)","[a b](C3)","[a](C3 tie)","[a](C3 dur=1) [](D3 @2 tie)"}) {
+        auto r=parse(vheader+"section \"V\"\n| "+bad+"\n","vocal.song");CHECK(!r);CHECK(r.errors[0].source=="vocal.song");CHECK(r.errors[0].line==9);
+    }
+    auto vr=expand(vocal.song);auto vl=songLayout(vocal.song,vr,0,480,800,1,Lyrics::Timeline);
+    auto vc=render(vocal.song,vr,vl,0,false,Lyrics::Timeline,1);
+    auto changedPitch=vocal.song;for(auto& bar:changedPitch.sections[0].bars)for(auto& a:bar.vocal.anchors)a.pitch="F#5";
+    CHECK(vc.hash()==render(changedPitch,vr,vl,0,false,Lyrics::Timeline,1).hash());
+    auto moved=vocal.song;moved.sections[0].bars[0].vocal.anchors[0].offset=Rational(1,2);
+    CHECK(vc.hash()!=render(moved,vr,vl,0,false,Lyrics::Timeline,1).hash());
+    CHECK(vl.cells[0].bounds.h<200);
+    auto vowelOnly=parse(vheader+"section \"V\"\n| [a](C3 @2)\n");CHECK(vowelOnly);
+    auto consonants=parse(vheader+"section \"V\"\n| br[a](C3 @2)\n");CHECK(consonants);
+    auto anchorRefs=expand(vowelOnly.song);auto anchorLayout=songLayout(vowelOnly.song,anchorRefs,0,480,800,1,Lyrics::Timeline);
+    auto vowelFrame=render(vowelOnly.song,anchorRefs,anchorLayout,0,false,Lyrics::Timeline,1);
+    auto prefixFrame=render(consonants.song,anchorRefs,anchorLayout,0,false,Lyrics::Timeline,1);
+    auto cell=anchorLayout.cells[0].bounds;int anchorX=cell.x+9+(cell.w-18)/4;
+    bool vowelInk=false;
+    for(int y=cell.y+40;y<cell.y+64;++y)for(int x=anchorX;x<anchorX+textWidth("a",2);++x) {
+        CHECK(vowelFrame.pixel(x,y)==prefixFrame.pixel(x,y));vowelInk=vowelInk || vowelFrame.pixel(x,y);
+    }
+    CHECK(vowelInk);
+
     auto invalid=[&](std::string body){auto r=parse(header+body,"bad.song");CHECK(!r);CHECK(r.errors[0].source=="bad.song");CHECK(r.errors[0].line>0);};
     invalid("section \"A\"\nbar\nchord 5 \"C\"\n");invalid("section \"A\"\nbar\nchord 1/0 \"C\"\n");
     invalid("section \"A\"\nbar\nchord 1 \"C\" extra\n");invalid("section \"A\"\nbar\nchord 1 \"C\n");
@@ -195,5 +251,6 @@ int main() {
     auto escaped=parse(header+"# comment\nsection \"A\"\nbar # normal\nlyric 1 \"Say \\\"hi\\\"\" # annotation\n");CHECK(escaped);CHECK(parse(serialize(escaped.song)));
     // Adversarial parser smoke: bounded, deterministic byte mutations must never crash.
     auto seed=serialize(good.song);for(size_t i=0;i<seed.size();++i){auto mutation=seed;mutation[i]=char((i*31)%127);parse(mutation);}
+    for(size_t i=0;i<vsaved.size();++i){auto mutation=vsaved;mutation[i]=char((i*31)%127);auto p=parse(mutation);if(p){auto saved=serialize(p.song);CHECK(parse(saved));}}
     std::cout<<checks<<" checks passed; 16 songs validated; parser mutation smoke passed.\n";
 }
